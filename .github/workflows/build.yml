@@ -46,6 +46,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Mural
-      - run: gh release create "$GITHUB_REF_NAME" Mural.zip --repo "$GITHUB_REPOSITORY" --generate-notes
+      # The release already exists when the tag was made from GitHub's release page.
+      - run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" Mural.zip --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
