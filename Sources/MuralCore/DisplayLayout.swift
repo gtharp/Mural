@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A connected display. `frame` is in points, y-down, relative to the main display's top-left corner.

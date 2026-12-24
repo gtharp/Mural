@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public enum Placement: String, Codable, CaseIterable, Sendable {

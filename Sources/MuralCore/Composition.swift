@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A reference to an image on disk. The bookmark lets us find the file again if it is moved or renamed.
