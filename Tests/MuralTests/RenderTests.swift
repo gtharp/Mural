@@ -117,9 +117,13 @@ final class RenderTests: XCTestCase {
         let files = try Desktop.render(c, displays: displays, into: folder.appendingPathComponent("out"))
         XCTAssertEqual(files.count, displays.count)
         try Desktop.show(files)
-        for screen in NSScreen.screens {
-            let shown = try XCTUnwrap(NSWorkspace.shared.desktopImageURL(for: screen))
-            XCTAssertTrue(files.values.contains { $0.path == shown.path }, "showing \(shown.path)")
+        // macOS reports the new picture a moment after accepting it.
+        let expected = Set(files.values.map(\.path))
+        var shown: Set<String> = []
+        for _ in 0..<50 where shown != expected {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            shown = Set(NSScreen.screens.compactMap { NSWorkspace.shared.desktopImageURL(for: $0)?.path })
         }
+        XCTAssertEqual(shown, expected)
     }
 }
