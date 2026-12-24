@@ -7,11 +7,16 @@ struct MuralApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let model = AppModel.shared
 
+    private static var windowSize: CGSize {
+        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1280, height: 720)
+        return CGSize(width: min(1160, screen.width - 40), height: min(680, screen.height - 40))
+    }
+
     var body: some Scene {
         Window("Mural", id: "main") {
             ContentView(model: model)
         }
-        .defaultSize(width: 1160, height: 680)
+        .defaultSize(Self.windowSize)
         .commands { MuralCommands(model: model) }
 
         MenuBarExtra("Mural", systemImage: "rectangle.split.2x1") {
@@ -73,7 +78,8 @@ private struct MuralCommands: Commands {
             Button("Add Layer…") { model.addLayers(model.chooseFiles()) }.keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Add Folder…") { model.add(model.chooseFiles(folders: true)) }
         }
-        CommandGroup(replacing: .saveItem) {
+        // Not `replacing`: this group also holds the standard Close command.
+        CommandGroup(before: .saveItem) {
             Button("Save") {
                 if model.isSaved { model.saveToLibrary() } else { promptAndSave() }
             }
