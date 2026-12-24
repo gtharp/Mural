@@ -28,11 +28,7 @@ image="$(find '/System/Library/Desktop Pictures' /System/Library/CoreServices -m
 sips -s format jpeg "$image" --out build/sample/Sample.jpg >/dev/null
 
 plug
-finish() { kill $display 2>/dev/null || true
-for f in "$shots"/*.png; do  # TEMPORARY: view screenshots from the log
-  sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out build/s.jpg >/dev/null; echo "SHOT-BEGIN $(basename "$f" .png)"; base64 -b 200 -i build/s.jpg; echo SHOT-END
-done; }
-trap finish EXIT
+trap 'kill $display 2>/dev/null || true' EXIT
 open -a "$PWD/build/Mural.app" build/sample/Sample.jpg build/sample
 sleep 8
 shoot 1-editor
