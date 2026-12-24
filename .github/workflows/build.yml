@@ -3,9 +3,11 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
-  pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-26
