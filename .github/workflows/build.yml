@@ -1,0 +1,47 @@
+name: Build
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - name: Build app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || version=1.0.0
+          scripts/build.sh "$version"
+          test "$(lipo -archs build/Mural.app/Contents/MacOS/Mural)" = arm64
+          du -sh build/Mural.app
+          ditto -c -k --keepParent build/Mural.app build/Mural.zip
+      - name: Launch and take screenshots
+        run: scripts/smoke-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: build/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mural
+          path: build/Mural.zip
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mural
+      - run: gh release create "$GITHUB_REF_NAME" Mural.zip --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,136 @@
+import Carbon.HIToolbox
+import MuralCore
+import SwiftUI
+
+@main
+struct MuralApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private let model = AppModel.shared
+
+    var body: some Scene {
+        Window("Mural", id: "main") {
+            ContentView(model: model)
+        }
+        .defaultSize(width: 1160, height: 680)
+        .commands { MuralCommands(model: model) }
+
+        MenuBarExtra("Mural", systemImage: "rectangle.split.2x1") {
+            MenuBarContent(model: model)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    // Before "did finish", so files the app was opened with arrive after the saved state is loaded.
+    func applicationWillFinishLaunching(_ notification: Notification) { AppModel.shared.start() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Mural lives in the menu bar and only takes a Dock icon while its window is open.
+        observe(NSWindow.didBecomeMainNotification, set: .regular)
+        observe(NSWindow.willCloseNotification, set: .accessory)
+        if launchedAtLogin {
+            NSApp.windows.filter(Self.isMainWindow).forEach { $0.close() }
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    private func observe(_ name: Notification.Name, set policy: NSApplication.ActivationPolicy) {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if Self.isMainWindow(note.object) { _ = NSApp.setActivationPolicy(policy) }
+            }
+        }
+    }
+
+    private static func isMainWindow(_ object: Any?) -> Bool {
+        (object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true
+    }
+
+    private var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+            == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// Images dropped on the Dock icon, or opened with Mural from Finder.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        AppModel.shared.add(urls)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.saveNow() }
+}
+
+private struct MuralCommands: Commands {
+    let model: AppModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Mural") { model.new() }.keyboardShortcut("n")
+            Button("Choose Image…") { model.use(model.chooseFiles()) }.keyboardShortcut("o")
+            Button("Add Layer…") { model.addLayers(model.chooseFiles()) }.keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Add Folder…") { model.add(model.chooseFiles(folders: true)) }
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Save") {
+                if model.isSaved { model.saveToLibrary() } else { promptAndSave() }
+            }
+            .keyboardShortcut("s")
+            .disabled(model.current.layers.isEmpty)
+            Button("Save As…") { promptAndSave() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(model.current.layers.isEmpty)
+            Divider()
+            Button("Export as PNG…") { model.export(as: .png) }.disabled(model.current.layers.isEmpty)
+            Button("Export as PDF…") { model.export(as: .pdf) }.disabled(model.current.layers.isEmpty)
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { model.undo() }.keyboardShortcut("z").disabled(!model.canUndo)
+            Button("Redo") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo)
+        }
+        CommandMenu("Wallpaper") {
+            Button("Set Wallpaper") { model.apply() }
+                .keyboardShortcut(.return)
+                .disabled(model.current.layers.isEmpty)
+        }
+    }
+
+    private func promptAndSave() {
+        let alert = NSAlert()
+        alert.messageText = "Save this mural"
+        alert.informativeText = "It will appear in the sidebar and the menu bar."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = model.current.name.isEmpty ? model.current.layers.last?.image.name ?? "" : model.current.name
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        if alert.runModal() == .alertFirstButtonReturn { model.saveToLibrary(name: field.stringValue) }
+    }
+}
+
+private struct MenuBarContent: View {
+    @Bindable var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Open Mural") {
+            NSApp.setActivationPolicy(.regular)
+            openWindow(id: "main")
+            NSApp.activate()
+        }
+        if !model.library.isEmpty {
+            Divider()
+            ForEach(model.library) { saved in
+                Button(saved.name) { model.open(saved); model.apply() }
+            }
+        }
+        Divider()
+        Toggle("Show on All Spaces", isOn: $model.allSpaces)
+        Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+        Divider()
+        Button("Quit Mural") { NSApp.terminate(nil) }
+    }
+}
