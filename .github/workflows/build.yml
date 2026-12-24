@@ -3,6 +3,7 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
+  workflow_dispatch: # builds a signed, notarized app without releasing it
 permissions:
   contents: read
 concurrency:
@@ -11,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: swift test
@@ -27,6 +28,14 @@ jobs:
       - name: Launch and take screenshots
         if: ${{ !cancelled() }}
         run: scripts/smoke-test.sh
+      - name: Sign and notarize
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: scripts/notarize.sh
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

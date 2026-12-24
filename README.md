@@ -34,7 +34,7 @@ With **Show on All Spaces** on (the default), Mural sets its picture on each Spa
 
 Download `Mural.zip` from [Releases](https://github.com/gtharp/Mural/releases), or from the latest [build](https://github.com/gtharp/Mural/actions) if there is no release yet, and move `Mural.app` to Applications.
 
-These builds aren't notarized by Apple, so macOS blocks the first launch. Open System Settings → Privacy & Security and click **Open Anyway**.
+Version 1.0.0 and builds from the Actions page aren't notarized by Apple, so macOS blocks the first launch. Open System Settings → Privacy & Security and click **Open Anyway**.
 
 ## Build
 
@@ -54,3 +54,16 @@ Pushing a tag such as `v1.0.0` publishes a release with the built app.
 - `Sources/Mural`: the app. `Compositor` draws both the preview and the wallpaper, and `Desktop` talks to macOS
 
 Your data is in `~/Library/Application Support/Mural`.
+
+## Signed releases
+
+Pushing a `v*` tag builds the app, signs it, has Apple notarize it, and attaches it to the release. If signing fails, nothing is attached. To try signing without releasing, run the **Build** workflow by hand from the Actions page.
+
+It needs four repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `DEVELOPER_ID_P12` | A "Developer ID Application" certificate and its private key, exported as `.p12` and base64-encoded |
+| `DEVELOPER_ID_PASSWORD` | The password chosen when exporting the `.p12` |
+| `APPLE_ID` | The email address of the Apple developer account |
+| `APPLE_APP_PASSWORD` | An app-specific password from [account.apple.com](https://account.apple.com) |
