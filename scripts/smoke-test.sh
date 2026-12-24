@@ -29,3 +29,6 @@ test -n "$(find "$data/Wallpapers" -name 'Display 1.*')"
 grep -q 'Sample.jpg' "$data/state.json"
 ps -o rss=,%cpu= -p "$(pgrep -x Mural)"
 osascript -e 'tell application "Mural" to quit'
+for f in "$shots"/*.png; do  # TEMPORARY: view screenshots from the log
+  sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out build/s.jpg >/dev/null; echo "SHOT-BEGIN $(basename "$f" .png)"; base64 -b 200 -i build/s.jpg; echo SHOT-END
+done
