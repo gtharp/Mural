@@ -32,6 +32,7 @@ trap 'kill $display 2>/dev/null || true' EXIT
 open -a "$PWD/build/Mural.app" build/sample/Sample.jpg build/sample
 sleep 8
 shoot 1-editor
+echo "Update menu item: $(osascript -e 'tell application "System Events" to tell process "Mural" to get name of menu items of menu "Mural" of menu bar 1')"
 
 menu Wallpaper "Set Wallpaper"
 expect 2

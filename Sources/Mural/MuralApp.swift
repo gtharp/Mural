@@ -27,7 +27,10 @@ struct MuralApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before "did finish", so files the app was opened with arrive after the saved state is loaded.
-    func applicationWillFinishLaunching(_ notification: Notification) { AppModel.shared.start() }
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        AppModel.shared.start()
+        Updater.shared.start()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Mural lives in the menu bar and only takes a Dock icon while its window is open.
@@ -72,6 +75,7 @@ private struct MuralCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) { UpdateButton() }
         CommandGroup(replacing: .newItem) {
             Button("New Mural") { model.new() }.keyboardShortcut("n")
             Button("Choose Image…") { model.use(model.chooseFiles()) }.keyboardShortcut("o")
@@ -117,6 +121,18 @@ private struct MuralCommands: Commands {
     }
 }
 
+private struct UpdateButton: View {
+    private let updater = Updater.shared
+
+    var body: some View {
+        if let version = updater.available {
+            Button("Download Mural \(version)…") { updater.openDownloadPage() }
+        } else {
+            Button("Check for Updates…") { updater.checkNow() }
+        }
+    }
+}
+
 private struct MenuBarContent: View {
     @Bindable var model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -137,6 +153,7 @@ private struct MenuBarContent: View {
         Toggle("Show on All Spaces", isOn: $model.allSpaces)
         Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
         Divider()
+        UpdateButton()
         Button("Quit Mural") { NSApp.terminate(nil) }
     }
 }

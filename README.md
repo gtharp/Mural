@@ -19,6 +19,10 @@ Mural stays in the menu bar after you close its window. It has to be running to 
 
 With **Show on All Spaces** on (the default), Mural sets its picture on each Space as you visit it. Turn it off if you want different wallpapers on different Spaces.
 
+## Updates
+
+Once a week, Mural asks GitHub whether there is a newer release. If there is, you get a notification that opens the download page, and the Mural menu and the menu bar offer it too. Nothing is downloaded or installed by itself. You can also choose **Check for Updates…** at any time.
+
 ## Controls
 
 | Action | How |

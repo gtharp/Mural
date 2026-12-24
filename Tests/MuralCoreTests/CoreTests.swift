@@ -102,6 +102,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(c.adapted(to: []), c)
     }
 
+    func testVersionsCompareByNumber() {
+        XCTAssertTrue(Release.isNewer("1.0.10", than: "1.0.9"))
+        XCTAssertTrue(Release.isNewer("1.1", than: "1.0.9"))
+        XCTAssertTrue(Release.isNewer("2", than: "1.9.9"))
+        XCTAssertFalse(Release.isNewer("1.0.1", than: "1.0.1"))
+        XCTAssertFalse(Release.isNewer("1.1", than: "1.1.0"))
+        XCTAssertFalse(Release.isNewer("1.0.0", than: "1.0.1"))
+        XCTAssertFalse(Release.isNewer("2.0-beta", than: "1.0.1"))
+        XCTAssertFalse(Release.isNewer("1.0.1", than: ""))
+    }
+
+    func testReleaseIsOnlyOfferedOnceItsAppIsAttached() throws {
+        func release(_ assets: String) throws -> Release {
+            try JSONDecoder().decode(Release.self, from: Data(#"{"tag_name":"v1.2.0","assets":[\#(assets)]}"#.utf8))
+        }
+        XCTAssertEqual(try release("").version, "1.2.0")
+        XCTAssertFalse(try release("").isDownloadable)
+        XCTAssertTrue(try release(#"{"name":"Mural.zip","size":1}"#).isDownloadable)
+    }
+
     func testCodableRoundTrip() throws {
         var c = Composition()
         c.use(pano, on: nil)
