@@ -10,6 +10,7 @@ It is inspired by Fresco by Håkan Stenholm (Glimmir Software), and is an indepe
 - **Spans any arrangement of displays.** Mixed sizes, resolutions and positions all work, and each display gets its own file at native resolution. You don't need to turn off "Displays have separate Spaces".
 - **Lets you position the picture.** Drag, pinch or scroll on a live preview of your displays. What gets cropped shows as a faint ghost.
 - **Hides the bezels.** The bezel gap slider skips the strip of picture behind the display edges, so lines run straight across.
+- **Mirrors and flips.** Set **Show on** to **All Displays, Mirrored** to repeat the picture on each display with every other one reversed, so neighbours meet like a reflection. Any image can also be flipped.
 - **Handles one picture per display.** Drop several images at once, or hold Option while dropping to choose a display.
 - **Layers images.** Combine several pictures with opacity and a background color, then export the result as PNG or PDF.
 - **Remembers your setup.** When you plug in or unplug a display, the wallpaper is refitted, and it returns to how it was when the display comes back.

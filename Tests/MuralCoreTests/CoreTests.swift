@@ -122,6 +122,56 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(try release(#"{"name":"Mural.zip","size":1}"#).isDownloadable)
     }
 
+    func testMirrorMeetsAtTheSeamOnDisplaysOfAnySize() {
+        for gap in [0.0, 60] {
+            let layout = DisplayLayout(displays: [left, right], gap: gap)
+            let seam = 1920 + gap / 2
+            // Points equally far from the seam show the same spot of the image.
+            for distance in [gap / 2 + 1, 700, 1500] {
+                let a = CGPoint(x: seam - distance, y: 300), b = CGPoint(x: seam + distance, y: 300)
+                XCTAssertEqual(layout.fold(at: a)?.unfold(a), a)
+                XCTAssertEqual(layout.fold(at: b)?.unfold(b), a)
+                XCTAssertEqual(layout.fold(at: b).map { a.applying($0.transform) }, b)
+            }
+            XCTAssertEqual(layout.mirrorBounds, CGRect(x: seam - 2560 - gap / 2, y: 0, width: 2560 + gap / 2, height: 1440))
+        }
+    }
+
+    func testMirrorAlternatesAcrossThreeDisplays() {
+        let row = (0..<3).map {
+            Display(id: "\($0)", name: "", frame: CGRect(x: $0 * 100, y: 0, width: 100, height: 100), scale: 1)
+        }
+        let layout = DisplayLayout(displays: row)
+        XCTAssertEqual(layout.folds.map(\.reversed), [false, true, false])
+        XCTAssertEqual(layout.mirrorBounds, row[0].frame)
+        XCTAssertEqual(layout.folds[2].unfold(CGPoint(x: 210, y: 5)), CGPoint(x: 10, y: 5))
+        XCTAssertFalse(DisplayLayout(displays: [left]).canMirror)
+    }
+
+    func testMirroredLayerSurvivesUndocking() {
+        var c = Composition()
+        c.use(pano, on: nil)
+        c.layers[0].mirrored = true
+        c.place(on: [left, right])
+        XCTAssertTrue(c.layers[0].frame.contains(c.layout(for: [left, right]).mirrorBounds))
+        c.layers[0].placement = .custom
+        XCTAssertTrue(c.adapted(to: [left]).layers[0].frame.contains(left.frame))
+        XCTAssertEqual(c.adapted(to: [left, right]), c)
+    }
+
+    func testMuralsSavedBeforeFlipAndMirrorStillOpen() throws {
+        var c = Composition()
+        c.use(pano, on: "L")
+        c.place(on: [left])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as? [String: Any])
+        var layer = try XCTUnwrap((json["layers"] as? [[String: Any]])?.first)
+        for key in ["flipX", "flipY", "mirrored"] { XCTAssertNotNil(layer.removeValue(forKey: key)) }
+        json["layers"] = [layer]
+        json["mirrorWall"] = nil
+        let old = try JSONDecoder().decode(Composition.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.layers, c.layers)
+    }
+
     func testCodableRoundTrip() throws {
         var c = Composition()
         c.use(pano, on: nil)

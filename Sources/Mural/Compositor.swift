@@ -25,11 +25,12 @@ enum Compositor {
     }
 
     /// Draws one image into a y-down context.
-    static func draw(_ image: CGImage, in frame: CGRect, alpha: Double, ctx: CGContext) {
+    static func draw(_ image: CGImage, for layer: Layer, alpha: Double, ctx: CGContext) {
+        let frame = layer.frame
         ctx.saveGState()
         ctx.setAlpha(alpha)
-        ctx.translateBy(x: frame.minX, y: frame.maxY)
-        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: layer.flipX ? frame.maxX : frame.minX, y: layer.flipY ? frame.minY : frame.maxY)
+        ctx.scaleBy(x: layer.flipX ? -1 : 1, y: layer.flipY ? 1 : -1)
         ctx.draw(image, in: CGRect(origin: .zero, size: frame.size))
         ctx.restoreGState()
     }
@@ -45,15 +46,26 @@ enum Compositor {
         ctx.fill(area)
         for layer in visibleLayers(of: composition, in: area, layout: layout) {
             guard let image = try image(layer) else { continue }
+            if layer.mirrored, layer.target == nil {
+                for fold in layout.folds where fold.area.intersects(area) {
+                    ctx.saveGState()
+                    ctx.clip(to: fold.area)
+                    ctx.concatenate(fold.transform)
+                    draw(image, for: layer, alpha: layer.opacity, ctx: ctx)
+                    ctx.restoreGState()
+                }
+                continue
+            }
             ctx.saveGState()
             if let target = layer.target, let region = layout.regions[target] { ctx.clip(to: region) }
-            draw(image, in: layer.frame, alpha: layer.opacity, ctx: ctx)
+            draw(image, for: layer, alpha: layer.opacity, ctx: ctx)
             ctx.restoreGState()
         }
     }
 
     private static func visibleLayers(of composition: Composition, in area: CGRect, layout: DisplayLayout) -> [Layer] {
         composition.layers.filter { layer in
+            if layer.mirrored, layer.target == nil { return true }
             guard let region = layout.region(for: layer.target) else { return false }
             return layer.frame.intersection(region).intersects(area)
         }

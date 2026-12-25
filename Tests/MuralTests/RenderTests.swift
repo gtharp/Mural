@@ -69,6 +69,34 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(try color(wall, 410, 50), "k", "a filled image must not spill onto the next display")
     }
 
+    func testMirroredImageMeetsItselfBetweenDisplays() throws {
+        var c = Composition()
+        c.use(try makeImage(), on: nil)
+        c.layers[0].mirrored = true
+        c.place(on: displays)
+        let files = try Desktop.render(c, displays: displays, into: folder.appendingPathComponent("out"))
+        let left = try XCTUnwrap(ImageLoader.load(XCTUnwrap(files["L"]), maxSide: 5000))
+        let right = try XCTUnwrap(ImageLoader.load(XCTUnwrap(files["R"]), maxSide: 5000))
+        XCTAssertEqual([try color(left, 50, 50), try color(left, 350, 50), try color(left, 50, 350)], ["r", "g", "b"])
+        XCTAssertEqual([try color(right, 100, 100), try color(right, 700, 100), try color(right, 700, 700)], ["g", "r", "b"])
+    }
+
+    func testFlip() throws {
+        var c = Composition()
+        c.use(try makeImage(), on: nil)
+        c.place(on: displays)
+        let layout = c.layout(for: displays)
+        func corners() throws -> [String] {
+            let wall = try Compositor.render(c, layout: layout, area: layout.bounds, scale: 1, sources: .init(c, scale: 1))
+            return [try color(wall, 50, 50), try color(wall, 750, 50), try color(wall, 50, 350), try color(wall, 750, 350)]
+        }
+        XCTAssertEqual(try corners(), ["r", "g", "b", "w"])
+        c.layers[0].flipX = true
+        XCTAssertEqual(try corners(), ["g", "r", "w", "b"])
+        c.layers[0].flipY = true
+        XCTAssertEqual(try corners(), ["w", "b", "g", "r"])
+    }
+
     func testMissingImageFailsInsteadOfDrawingBlackAndLeavesNothingBehind() throws {
         var c = Composition()
         c.use(ImageRef(path: "/nope.png", size: CGSize(width: 10, height: 10)), on: nil)

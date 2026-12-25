@@ -256,9 +256,10 @@ final class AppModel {
         return images
     }
 
-    func setTarget(_ target: String?) {
+    func setTarget(_ target: String?, mirrored: Bool = false) {
         editSelected {
             $0.target = target
+            $0.mirrored = mirrored
             if $0.placement == .custom { $0.placement = .fill }
         }
     }

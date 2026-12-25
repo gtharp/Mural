@@ -16,11 +16,37 @@ public struct Display: Equatable, Identifiable, Sendable {
     }
 }
 
+/// One display's share of a mirrored image: which part of the wall it covers, and how that maps to
+/// the leftmost column, where the image is placed.
+public struct Fold: Equatable, Sendable {
+    /// The display plus half of the bezel gap around it.
+    public let area: CGRect
+    public let reversed: Bool
+    fileprivate let shift: CGFloat
+
+    /// From the wall to the leftmost column. Lengths are kept; x runs backwards when reversed.
+    public func unfold(_ p: CGPoint) -> CGPoint { CGPoint(x: (reversed ? -p.x : p.x) + shift, y: p.y) }
+
+    public func unfold(_ r: CGRect) -> CGRect {
+        CGRect(x: reversed ? shift - r.maxX : r.minX + shift, y: r.minY, width: r.width, height: r.height)
+    }
+
+    /// From the leftmost column to the wall.
+    public var transform: CGAffineTransform {
+        reversed ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: shift, ty: 0)
+                 : CGAffineTransform(translationX: -shift, y: 0)
+    }
+}
+
 /// Where each display sits on the shared wall, once bezel gaps are opened up between them.
 public struct DisplayLayout: Equatable, Sendable {
     public let displays: [Display]
     public let regions: [String: CGRect]
     public let bounds: CGRect
+    /// How a mirrored image is repeated, one fold per display.
+    public let folds: [Fold]
+    /// What a mirrored image has to cover so that no display is left with a hole.
+    public let mirrorBounds: CGRect
 
     /// `gap` is the width in points hidden behind the bezels between neighbouring displays.
     public init(displays: [Display], gap: CGFloat = 0) {
@@ -33,7 +59,36 @@ public struct DisplayLayout: Equatable, Sendable {
                                                          dy: gap * CGFloat(rows[i]))
         }
         self.regions = regions
-        self.bounds = regions.values.reduce(CGRect.null) { $0.union($1) }
+        let bounds = regions.values.reduce(CGRect.null) { $0.union($1) }
+        self.bounds = bounds
+
+        // Fold the wall like an accordion where each column starts, in the middle of the bezel gap.
+        // Both sides of a fold show the same spot of the image, even if the displays differ in size.
+        var columnFolds: [(reversed: Bool, shift: CGFloat)] = [(false, 0)]
+        for column in 0..<(columns.max() ?? 0) {
+            let start = displays.indices.filter { columns[$0] == column + 1 }
+                .compactMap { regions[displays[$0].id]?.minX }.min() ?? 0
+            let axis = start - gap / 2, last = columnFolds[column]
+            columnFolds.append((!last.reversed, last.shift + (last.reversed ? -2 : 2) * axis))
+        }
+        folds = displays.indices.compactMap { i in
+            guard let region = regions[displays[i].id] else { return nil }
+            let fold = columnFolds[columns[i]]
+            return Fold(area: region.insetBy(dx: -gap / 2, dy: -gap / 2).intersection(bounds),
+                        reversed: fold.reversed, shift: fold.shift)
+        }
+        mirrorBounds = folds.reduce(CGRect.null) { $0.union($1.unfold($1.area)) }
+    }
+
+    /// Mirroring needs displays side by side.
+    public var canMirror: Bool { folds.contains(where: \.reversed) }
+
+    public func fold(at point: CGPoint) -> Fold? { folds.first { $0.area.contains(point) } }
+
+    /// The area a layer is placed in.
+    public func region(for layer: Layer) -> CGRect? {
+        guard layer.mirrored, layer.target == nil else { return region(for: layer.target) }
+        return mirrorBounds.isNull ? nil : mirrorBounds
     }
 
     /// How many displays are stacked up before each span. A span that starts after another one

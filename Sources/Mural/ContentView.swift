@@ -226,11 +226,20 @@ private struct Inspector: View {
 
     private func imageSection(_ layer: Layer) -> some View {
         Section(layer.image.name) {
-            Picker("Show on", selection: Binding(get: { layer.target }, set: { model.setTarget($0) })) {
-                Text("All Displays").tag(String?.none)
-                ForEach(model.displays) { Text($0.name).tag(Optional($0.id)) }
+            Picker("Show on", selection: coverage(of: layer)) {
+                Text("All Displays").tag(Coverage.span)
+                if model.layout.canMirror || layer.mirrored {
+                    Text("All Displays, Mirrored").tag(Coverage.mirror)
+                }
+                ForEach(model.displays) { Text($0.name).tag(Coverage.display($0.id)) }
                 if let target = layer.target, model.layout.regions[target] == nil {
-                    Text("Disconnected Display").tag(Optional(target))
+                    Text("Disconnected Display").tag(Coverage.display(target))
+                }
+            }
+            LabeledContent("Flip") {
+                HStack {
+                    flip("Flip Horizontally", "arrow.left.and.right.righttriangle.left.righttriangle.right", layer, \.flipX)
+                    flip("Flip Vertically", "arrow.up.and.down.righttriangle.up.righttriangle.down", layer, \.flipY)
                 }
             }
             Picker("Fit", selection: Binding(
@@ -242,7 +251,7 @@ private struct Inspector: View {
                 Text("Stretch").tag(Placement.stretch)
                 Text("Custom").tag(Placement.custom)
             }
-            if let region = model.layout.region(for: layer.target) {
+            if let region = model.layout.region(for: layer) {
                 let full = Geometry.place(layer.image.size, in: region, .fill).width
                 LabeledContent("Size") { Text("\(Int((layer.frame.width / full * 100).rounded()))%").monospacedDigit() }
                 Slider(value: Binding(
@@ -258,6 +267,33 @@ private struct Inspector: View {
             ), in: 0...1) { Text("Opacity") }
                 .labelsHidden()
         }
+    }
+
+    /// What an image covers, as one choice.
+    private enum Coverage: Hashable {
+        case span, mirror, display(String)
+    }
+
+    private func coverage(of layer: Layer) -> Binding<Coverage> {
+        Binding {
+            layer.target.map(Coverage.display) ?? (layer.mirrored ? .mirror : .span)
+        } set: {
+            switch $0 {
+            case .span: model.setTarget(nil)
+            case .mirror: model.setTarget(nil, mirrored: true)
+            case .display(let id): model.setTarget(id)
+            }
+        }
+    }
+
+    private func flip(_ title: String, _ icon: String, _ layer: Layer, _ key: WritableKeyPath<Layer, Bool>) -> some View {
+        Toggle(title, systemImage: icon, isOn: Binding(
+            get: { layer[keyPath: key] },
+            set: { on in model.editSelected { $0[keyPath: key] = on } }
+        ))
+        .toggleStyle(.button)
+        .labelStyle(.iconOnly)
+        .help(title)
     }
 
     private var layersSection: some View {

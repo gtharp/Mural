@@ -30,6 +30,8 @@ final class WallView: NSView {
         var frame: CGRect
         /// The corner that stays put while resizing; nil when moving.
         var anchor: CGPoint?
+        /// Where a mirrored image was grabbed, so it follows the pointer on reversed displays too.
+        var fold: Fold?
     }
 
     init(model: AppModel) {
@@ -84,7 +86,7 @@ final class WallView: NSView {
         // A faint ghost shows what is cropped away around the displays.
         for layer in composition.layers where layer.target == nil {
             if let image = model.previews.image(for: layer.image) {
-                Compositor.draw(image, in: layer.frame, alpha: 0.18 * layer.opacity, ctx: ctx)
+                Compositor.draw(image, for: layer, alpha: 0.18 * layer.opacity, ctx: ctx)
             }
         }
         for region in layout.regions.values {
@@ -151,7 +153,7 @@ final class WallView: NSView {
 
     override func resetCursorRects() {
         guard let layer = model.selectedLayer else { return }
-        addCursorRect(toView(layer.frame).intersection(bounds), cursor: .openHand)
+        addCursorRect(toView(layer.mirrored ? model.layout.bounds : layer.frame).intersection(bounds), cursor: .openHand)
         for (corner, _) in corners(of: layer.frame) {
             let rect = handle(at: corner).insetBy(dx: -4, dy: -4).intersection(bounds)
             if !rect.isEmpty { addCursorRect(rect, cursor: .crosshair) }
@@ -163,10 +165,15 @@ final class WallView: NSView {
     private func layer(at p: CGPoint) -> Layer? {
         let layout = model.layout
         return model.current.layers.last { layer in
-            guard layer.frame.contains(p), let region = layout.region(for: layer.target) else { return false }
+            guard layer.frame.contains(unfold(p, for: layer)), let region = layout.region(for: layer.target) else { return false }
             return layer.target == nil || region.contains(p)
         }
     }
+
+    private func fold(at p: CGPoint, for layer: Layer) -> Fold? { layer.mirrored ? model.layout.fold(at: p) : nil }
+
+    /// The point in the layer's own coordinates, which differ from the wall's when it is mirrored.
+    private func unfold(_ p: CGPoint, for layer: Layer) -> CGPoint { fold(at: p, for: layer)?.unfold(p) ?? p }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -178,14 +185,14 @@ final class WallView: NSView {
             drag = Drag(layer: selected.id, start: p, frame: selected.frame, anchor: opposite)
         } else if let hit = layer(at: p) {
             model.selection = hit.id
-            drag = Drag(layer: hit.id, start: p, frame: hit.frame, anchor: nil)
+            drag = Drag(layer: hit.id, start: unfold(p, for: hit), frame: hit.frame, anchor: nil, fold: fold(at: p, for: hit))
             NSCursor.closedHand.push()
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let drag else { return }
-        let p = wallPoint(event)
+        let point = wallPoint(event), p = drag.fold?.unfold(point) ?? point
         var frame: CGRect
         if let anchor = drag.anchor {
             let before = hypot(drag.start.x - anchor.x, drag.start.y - anchor.y)
@@ -197,9 +204,11 @@ final class WallView: NSView {
             // Hold Command to place freely.
             if !event.modifierFlags.contains(.command) {
                 let layout = model.layout
-                let target = model.selectedLayer?.target
-                let regions = target.flatMap { layout.regions[$0] }.map { [$0] }
-                    ?? Array(layout.regions.values) + [layout.bounds]
+                let layer = model.selectedLayer
+                let regions = layer?.mirrored == true
+                    ? layout.folds.map { $0.unfold($0.area) } + [layout.mirrorBounds]
+                    : layer?.target.flatMap { layout.regions[$0] }.map { [$0] }
+                        ?? Array(layout.regions.values) + [layout.bounds]
                 frame = Geometry.snap(frame, to: regions, within: 8 / scale)
             }
         }
@@ -217,16 +226,17 @@ final class WallView: NSView {
     override func scrollWheel(with event: NSEvent) {
         guard let layer = model.selectedLayer else { return }
         if event.hasPreciseScrollingDeltas, !event.modifierFlags.contains(.command) {
-            setFrame(layer.frame.offsetBy(dx: event.scrollingDeltaX / scale, dy: event.scrollingDeltaY / scale), key: "pan")
+            let direction: CGFloat = fold(at: wallPoint(event), for: layer)?.reversed == true ? -1 : 1
+            setFrame(layer.frame.offsetBy(dx: direction * event.scrollingDeltaX / scale, dy: event.scrollingDeltaY / scale), key: "pan")
         } else {
             let step = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.005 : event.scrollingDeltaY * 0.03
-            setFrame(Geometry.zoom(layer.frame, by: exp(step), about: wallPoint(event)), key: "zoom")
+            setFrame(Geometry.zoom(layer.frame, by: exp(step), about: unfold(wallPoint(event), for: layer)), key: "zoom")
         }
     }
 
     override func magnify(with event: NSEvent) {
         guard let layer = model.selectedLayer else { return }
-        setFrame(Geometry.zoom(layer.frame, by: 1 + event.magnification, about: wallPoint(event)), key: "zoom")
+        setFrame(Geometry.zoom(layer.frame, by: 1 + event.magnification, about: unfold(wallPoint(event), for: layer)), key: "zoom")
     }
 
     override func keyDown(with event: NSEvent) {
