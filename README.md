@@ -72,3 +72,7 @@ It needs four repository secrets (Settings → Secrets and variables → Actions
 | `DEVELOPER_ID_PASSWORD` | The password chosen when exporting the `.p12` |
 | `APPLE_ID` | The email address of the Apple developer account |
 | `APPLE_APP_PASSWORD` | An app-specific password from [account.apple.com](https://account.apple.com) |
+
+## License
+
+[MIT](LICENSE) © 2026 George Tharp
