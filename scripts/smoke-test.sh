@@ -73,7 +73,7 @@ sleep 2
 shoot 3-replugged
 
 pgrep -x Mural >/dev/null || { echo "error: Mural is not running"; exit 1; }
-ps -o rss=,%cpu= -p "$(pgrep -x Mural)"
+ps -o rss=,%cpu= -p "$(pgrep -ox Mural)"
 osascript -e 'tell application "Mural" to quit'
 sleep 2
 launchctl print "gui/$(id -u)/io.github.gtharp.mural.restore" | grep -E 'state|program|runs|last exit' || echo "note: the login item isn't registered"
