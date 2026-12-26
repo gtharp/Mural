@@ -100,6 +100,8 @@ public struct Composition: Codable, Equatable, Identifiable, Sendable {
     public func adapted(to displays: [Display]) -> Composition {
         let layout = layout(for: displays)
         var copy = self
+        copy.recognize(layout)
+        let (layers, regions) = (copy.layers, copy.regions)
         for i in layers.indices where layers[i].placement == .custom {
             let layer = layers[i]
             let whole = layer.mirrored ? mirrorWall : wall
@@ -109,6 +111,17 @@ public struct Composition: Codable, Equatable, Identifiable, Sendable {
         }
         copy.place(on: displays)
         return copy
+    }
+
+    /// macOS can give a display a new ID after a restart or an update. An unknown display with the
+    /// place and size of one that is gone takes over its layers.
+    private mutating func recognize(_ layout: DisplayLayout) {
+        for (new, region) in layout.regions where regions[new] == nil {
+            guard let old = regions.first(where: { $0.value == region && layout.regions[$0.key] == nil })?.key
+            else { continue }
+            for i in layers.indices where layers[i].target == old { layers[i].target = new }
+            regions[new] = regions.removeValue(forKey: old)
+        }
     }
 
     /// Puts an image on one display, or across all of them when `target` is nil, replacing the

@@ -18,6 +18,8 @@ It is inspired by Fresco by Håkan Stenholm (Glimmir Software), and is an indepe
 
 Mural stays in the menu bar after you close its window. It has to be running to refit the wallpaper or to cover other Spaces, so consider turning on **Launch at Login** in its menu.
 
+The wallpaper itself stays when you quit. macOS can still mix up displays after a restart or an update, so **Restore Wallpaper at Login** (on by default) checks each display when you log in, puts back what Mural set, and quits within about a minute. It leaves pictures you chose elsewhere alone. macOS lists it under Login Items in System Settings.
+
 With **Show on All Spaces** on (the default), Mural sets its picture on each Space as you visit it. Turn it off if you want different wallpapers on different Spaces.
 
 ## Updates

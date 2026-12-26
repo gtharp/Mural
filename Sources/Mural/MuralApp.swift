@@ -3,6 +3,13 @@ import MuralCore
 import SwiftUI
 
 @main
+enum Launcher {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--restore") { Restorer.run() }
+        MuralApp.main()
+    }
+}
+
 struct MuralApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let model = AppModel.shared
@@ -151,6 +158,7 @@ private struct MenuBarContent: View {
         }
         Divider()
         Toggle("Show on All Spaces", isOn: $model.allSpaces)
+        Toggle("Restore Wallpaper at Login", isOn: $model.restoreAtLogin)
         Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
         Divider()
         UpdateButton()

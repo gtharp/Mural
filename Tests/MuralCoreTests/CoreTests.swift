@@ -95,6 +95,18 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(undocked.adapted(to: [left, right]).layers[1].frame, c.layers[1].frame)
     }
 
+    func testDisplayWithANewIDKeepsItsLayers() {
+        var c = Composition()
+        c.use(pano, on: "R")
+        c.place(on: [left, right])
+        var renamed = right
+        renamed.id = "R2"
+        XCTAssertEqual(c.adapted(to: [left, renamed]).layers.first?.target, "R2")
+        XCTAssertEqual(c.adapted(to: [left, renamed]).layers.first?.frame, c.layers[0].frame)
+        XCTAssertEqual(c.adapted(to: [left, below]).layers.first?.target, "R", "a different display is not mistaken for it")
+        XCTAssertEqual(c.adapted(to: [left]).layers.first?.target, "R")
+    }
+
     func testNoDisplaysIsHarmless() {
         var c = Composition()
         c.use(pano, on: nil)

@@ -22,7 +22,7 @@
 - (BOOL)applySettings:(CGVirtualDisplaySettings *)s;
 @end
 
-int main(void) {
+int main(int argc, char **argv) {
     @autoreleasepool {
         CGVirtualDisplayDescriptor *d = [CGVirtualDisplayDescriptor new];
         d.queue = dispatch_get_main_queue();
@@ -32,7 +32,7 @@ int main(void) {
         d.sizeInMillimeters = CGSizeMake(530, 300);
         d.vendorID = 0x4d55;
         d.productID = 1;
-        d.serialNum = 1;
+        d.serialNum = argc > 1 ? atoi(argv[1]) : 1; // a different number is a different display
         CGVirtualDisplay *display = [[CGVirtualDisplay alloc] initWithDescriptor:d];
         CGVirtualDisplaySettings *s = [CGVirtualDisplaySettings new];
         s.modes = @[ [[CGVirtualDisplayMode alloc] initWithWidth:1920 height:1080 refreshRate:60] ];

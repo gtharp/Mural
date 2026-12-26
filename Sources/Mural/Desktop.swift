@@ -25,10 +25,14 @@ enum Desktop {
     }
 
     /// Points each display at its file, for the Space it is showing now. Displays already set are left alone.
-    static func show(_ files: [String: URL]) throws {
+    /// With `ours`, only pictures from that folder and macOS's default are replaced, because anything
+    /// else was chosen by the user outside Mural.
+    static func show(_ files: [String: URL], replacingOnly ours: URL? = nil) throws {
         for screen in NSScreen.screens {
-            guard let file = files[id(of: screen)],
-                  NSWorkspace.shared.desktopImageURL(for: screen)?.path != file.path else { continue }
+            let current = NSWorkspace.shared.desktopImageURL(for: screen)?.path
+            guard let file = files[id(of: screen)], current != file.path else { continue }
+            if let ours, let current, !current.hasPrefix(ours.path + "/"),
+               !current.hasPrefix("/System/Library/CoreServices/") { continue }
             try NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [
                 .imageScaling: NSImageScaling.scaleAxesIndependently.rawValue,
                 .allowClipping: true,

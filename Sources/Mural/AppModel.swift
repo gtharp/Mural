@@ -53,6 +53,7 @@ final class AppModel {
             syncSpace()
         }
     }
+    var restoreAtLogin = Restorer.isOn { didSet { Restorer.setOn(restoreAtLogin) } }
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
 
     var layout: DisplayLayout { current.layout(for: displays) }
@@ -79,6 +80,7 @@ final class AppModel {
             MainActor.assumeIsolated { AppModel.shared.syncSpace() }
         }
         refitWallpaper()
+        if applied != nil { Restorer.register() }
     }
 
     /// Displays come and go in bursts while docking, so wait for things to settle.
@@ -108,8 +110,7 @@ final class AppModel {
 
     private func refitWallpaper() {
         guard let applied, !displays.isEmpty else { return }
-        let intact = files.values.allSatisfy { FileManager.default.fileExists(atPath: $0) }
-        if signature == applied.layout(for: displays).signature, intact {
+        if isWallpaperCurrent(applied) {
             syncSpace()
         } else {
             setWallpaper(applied.adapted(to: displays))
@@ -128,9 +129,31 @@ final class AppModel {
         guard !current.layers.isEmpty else { return }
         applied = current
         setWallpaper(current)
+        Restorer.register()
     }
 
-    private func setWallpaper(_ composition: Composition) {
+    /// Puts the wallpaper back without opening the app. See `Restorer`.
+    func restore(mayRender: Bool) async {
+        guard let state = try? readState() else { return }
+        use(state)
+        displays = Desktop.displays()
+        guard let applied, !displays.isEmpty else { return }
+        if isWallpaperCurrent(applied) || !mayRender {
+            try? Desktop.show(files.mapValues { URL(fileURLWithPath: $0) }, replacingOnly: wallpapers)
+        } else {
+            setWallpaper(applied.adapted(to: displays), replacingOnly: wallpapers)
+            await applyTask?.value
+            saveNow()
+        }
+    }
+
+    /// Whether the files on disk are for the displays as they are now.
+    private func isWallpaperCurrent(_ applied: Composition) -> Bool {
+        signature == applied.layout(for: displays).signature
+            && files.values.allSatisfy { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    private func setWallpaper(_ composition: Composition, replacingOnly ours: URL? = nil) {
         applyTask?.cancel()
         isApplying = true
         let displays = displays, folder = wallpapers
@@ -145,7 +168,7 @@ final class AppModel {
                 files = rendered.mapValues(\.path)
                 signature = composition.layout(for: displays).signature
                 save()
-                try Desktop.show(rendered)
+                try Desktop.show(rendered, replacingOnly: ours)
                 Desktop.prune(folder)
             } catch {
                 errorMessage = error.localizedDescription
@@ -346,16 +369,23 @@ final class AppModel {
 
     // MARK: Persistence
 
+    private func readState() throws -> SavedState? {
+        guard let data = try? Data(contentsOf: stateFile) else { return nil }
+        return try JSONDecoder().decode(SavedState.self, from: data)
+    }
+
+    private func use(_ state: SavedState) {
+        current = state.current
+        applied = state.applied
+        files = state.files
+        signature = state.signature
+        library = state.library
+        folders = state.folders
+    }
+
     private func load() {
-        guard let data = try? Data(contentsOf: stateFile) else { return }
         do {
-            let state = try JSONDecoder().decode(SavedState.self, from: data)
-            current = state.current
-            applied = state.applied
-            files = state.files
-            signature = state.signature
-            library = state.library
-            folders = state.folders
+            if let state = try readState() { use(state) }
         } catch {
             // Never overwrite a library we failed to read.
             let backup = support.appending(path: "state-unreadable-\(Int(Date().timeIntervalSince1970)).json")
