@@ -23,15 +23,25 @@ enum Restorer {
         do { try agent.register() } catch { NSLog("Mural can’t restore wallpaper at login: \(error)") }
     }
 
-    static func run() -> Never {
+    /// Displays and the wallpaper service come up gradually after login, so this looks several times.
+    /// Each look is a short-lived process of its own: macOS takes a process that uses AppKit for the
+    /// open app, and would refuse to open Mural for as long as this one waits.
+    nonisolated static func run() -> Never {
+        for (pass, delay) in [0, 5, 10, 15, 30].enumerated() {
+            sleep(UInt32(delay))
+            let look = Process()
+            look.executableURL = Bundle.main.executableURL
+            look.arguments = pass > 1 ? ["--restore-once", "--render"] : ["--restore-once"]
+            try? look.run()
+            look.waitUntilExit()
+        }
+        exit(0)
+    }
+
+    static func runOnce() -> Never {
         Task {
-            // Displays and the wallpaper service come up gradually after login, so look several times.
-            for (pass, delay) in [0, 5, 10, 15, 30].enumerated() {
-                try? await Task.sleep(for: .seconds(delay))
-                // If Mural itself is open, it takes care of this.
-                if isMuralOpen { break }
-                await AppModel.shared.restore(mayRender: pass > 1)
-            }
+            // If Mural itself is open, it takes care of this.
+            if !isMuralOpen { await AppModel.shared.restore(mayRender: CommandLine.arguments.contains("--render")) }
             exit(0)
         }
         RunLoop.main.run()

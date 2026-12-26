@@ -6,6 +6,7 @@ import SwiftUI
 enum Launcher {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--restore") { Restorer.run() }
+        if CommandLine.arguments.contains("--restore-once") { Restorer.runOnce() }
         MuralApp.main()
     }
 }
