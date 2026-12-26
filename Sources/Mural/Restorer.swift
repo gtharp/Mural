@@ -32,8 +32,7 @@ enum Restorer {
             let look = Process()
             look.executableURL = Bundle.main.executableURL
             look.arguments = pass > 1 ? ["--restore-once", "--render"] : ["--restore-once"]
-            try? look.run()
-            look.waitUntilExit()
+            if (try? look.run()) != nil { look.waitUntilExit() }
         }
         exit(0)
     }
