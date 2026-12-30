@@ -39,9 +39,9 @@ Once a week, Mural asks GitHub whether there is a newer release. If there is, yo
 
 ## Install
 
-Download `Mural.zip` from [Releases](https://github.com/gtharp/Mural/releases), or from the latest [build](https://github.com/gtharp/Mural/actions) if there is no release yet, and move `Mural.app` to Applications.
+Download `Mural.zip` from the [latest release](https://github.com/gtharp/Mural/releases/latest), unzip it, and move `Mural.app` to Applications. It is signed, and notarized by Apple.
 
-Version 1.0.0 and builds from the Actions page aren't notarized by Apple, so macOS blocks the first launch. Open System Settings → Privacy & Security and click **Open Anyway**.
+Test builds from the [Actions page](https://github.com/gtharp/Mural/actions) usually aren't notarized, so macOS blocks the first launch. Open System Settings → Privacy & Security and click **Open Anyway**.
 
 ## Build
 
