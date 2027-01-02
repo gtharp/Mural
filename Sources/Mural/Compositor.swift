@@ -19,9 +19,10 @@ enum Compositor {
     }
 
     static func bitmap(width: Int, height: Int) -> CGContext? {
-        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: CGColorSpace(name: CGColorSpace.displayP3)!,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                         space: colorSpace,
+                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     }
 
     /// Draws one image into a y-down context.
@@ -71,30 +72,54 @@ enum Compositor {
         }
     }
 
-    /// Full-resolution source images, decoded once and shared between displays.
+    /// Full-resolution source images, decoded once when shared between displays.
     final class Sources {
         private var cache: [String: CGImage] = [:]
         private let maxSides: [String: CGFloat]
+        private let sharedPaths: Set<String>
 
         init(_ composition: Composition, scale: CGFloat) {
             var sides: [String: CGFloat] = [:]
+            var counts: [String: Int] = [:]
             for layer in composition.layers {
+                let path = layer.image.path
                 let native = max(layer.image.size.width, layer.image.size.height)
                 let needed = max(layer.frame.width, layer.frame.height) * scale
                 // Vector art has no native size, so it always gets the pixels it needs.
-                let side = layer.image.path.lowercased().hasSuffix(".pdf") ? needed : min(native, needed)
-                sides[layer.image.path] = max(sides[layer.image.path] ?? 0, side)
+                let side = path.lowercased().hasSuffix(".pdf") ? needed : min(native, needed)
+                sides[path] = max(sides[path] ?? 0, side)
+                counts[path, default: 0] += 1
             }
             maxSides = sides
+            sharedPaths = Set(counts.filter { $0.value > 1 }.keys)
+        }
+
+        init(_ composition: Composition, displays: [Display]) {
+            let displayScales = Dictionary(uniqueKeysWithValues: displays.map { ($0.id, $0.scale) })
+            let maxDisplayScale = displays.map(\.scale).max() ?? 1
+            var sides: [String: CGFloat] = [:]
+            var displayUsage: [String: Int] = [:]
+            for layer in composition.layers {
+                let path = layer.image.path
+                let scale = layer.target.flatMap { displayScales[$0] } ?? maxDisplayScale
+                let native = max(layer.image.size.width, layer.image.size.height)
+                let needed = max(layer.frame.width, layer.frame.height) * scale
+                let side = path.lowercased().hasSuffix(".pdf") ? needed : min(native, needed)
+                sides[path] = max(sides[path] ?? 0, side)
+                displayUsage[path, default: 0] += layer.target == nil ? displays.count : 1
+            }
+            maxSides = sides
+            sharedPaths = Set(displayUsage.filter { $0.value > 1 }.keys)
         }
 
         func image(for ref: ImageRef) throws -> CGImage {
             if let image = cache[ref.path] { return image }
-            guard let url = ImageLoader.resolve(ref),
-                  let image = ImageLoader.load(url, maxSide: maxSides[ref.path] ?? 0) else {
+            guard let url = ImageLoader.resolve(ref) else { throw Failure.missing(ref.name) }
+            let maxSide = maxSides[ref.path] ?? 0
+            guard let image = ImageLoader.load(url, maxSide: maxSide) else {
                 throw Failure.missing(ref.name)
             }
-            cache[ref.path] = image
+            if sharedPaths.contains(ref.path) { cache[ref.path] = image }
             return image
         }
     }
@@ -115,18 +140,20 @@ enum Compositor {
     static func write(_ image: CGImage, to url: URL, as type: UTType, quality: Double = 0.92) throws {
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)
         else { throw Failure.write }
-        CGImageDestinationAddImage(destination, image, [
+        let options: CFDictionary? = type == .png ? nil : [
             kCGImageDestinationLossyCompressionQuality: quality,
-        ] as CFDictionary)
+        ] as CFDictionary
+        CGImageDestinationAddImage(destination, image, options)
         guard CGImageDestinationFinalize(destination) else { throw Failure.write }
     }
 
     /// Exports the whole wall as one picture.
     static func export(_ composition: Composition, layout: DisplayLayout, to url: URL, as type: UTType) throws {
         let bounds = layout.bounds
-        guard !bounds.isNull else { throw Failure.render }
+        let longest = max(bounds.width, bounds.height)
+        guard !bounds.isNull, longest > 0 else { throw Failure.render }
         let native = layout.displays.map(\.scale).max() ?? 1
-        let scale = min(native, 24_000 / max(bounds.width, bounds.height))
+        let scale = min(native, 24_000 / longest)
         let sources = Sources(composition, scale: scale)
         guard type == .pdf else {
             return try write(render(composition, layout: layout, area: bounds, scale: scale, sources: sources),

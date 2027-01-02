@@ -68,6 +68,7 @@ struct ContentView: View {
 private struct Sidebar: View {
     let model: AppModel
     @State private var folderImages: [String: [URL]] = [:]
+    @State private var folderStamps: [String: Date] = [:]
     @State private var refresh = 0
     @AppStorage("collapsedFolders") private var collapsed = ""
 
@@ -85,6 +86,7 @@ private struct Sidebar: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(saved.id == model.current.id ? .isSelected : [])
                     .contextMenu {
                         Button("Set as Wallpaper") { model.open(saved); model.apply() }
                         Button("Delete", role: .destructive) { model.removeFromLibrary(saved) }
@@ -158,27 +160,81 @@ private struct Sidebar: View {
 
     private func scan() async {
         let folders = model.folders
-        folderImages = await Task.detached {
-            Dictionary(uniqueKeysWithValues: folders.map { path in
+        let existingImages = folderImages
+        let existingStamps = folderStamps
+        let (images, stamps) = await Task.detached(priority: .utility) {
+            var nextImages: [String: [URL]] = [:]
+            var nextStamps: [String: Date] = [:]
+            for path in folders {
+                let dir = URL(fileURLWithPath: path)
+                let stamp = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                if let stamp, existingStamps[path] == stamp, let cached = existingImages[path] {
+                    nextImages[path] = cached
+                    nextStamps[path] = stamp
+                    continue
+                }
                 let files = (try? FileManager.default.contentsOfDirectory(
-                    at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-                return (path, files.filter(ImageLoader.isSupported).sorted {
+                    at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+                nextImages[path] = files.filter { url in
+                    (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true
+                        && ImageLoader.isSupported(url)
+                }.sorted {
                     $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
-                })
-            })
+                }
+                if let stamp { nextStamps[path] = stamp }
+            }
+            return (nextImages, nextStamps)
         }.value
+        folderImages = images
+        folderStamps = stamps
+    }
+}
+
+@MainActor
+enum ThumbnailCache {
+    private static let cache: NSCache<NSURL, CGImage> = {
+        let cache = NSCache<NSURL, CGImage>()
+        cache.countLimit = 200
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+
+    static func image(for url: URL) -> CGImage? { cache.object(forKey: url as NSURL) }
+
+    static func store(_ image: CGImage, for url: URL) {
+        cache.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
+    }
+
+    static func clear() { cache.removeAllObjects() }
+}
+
+private actor ThumbnailDecodeGate {
+    static let shared = ThumbnailDecodeGate()
+    private let limit = 4
+    private var active = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if active < limit {
+            active += 1
+            return
+        }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        if let next = waiters.first {
+            waiters.removeFirst()
+            next.resume()
+        } else {
+            active = max(0, active - 1)
+        }
     }
 }
 
 private struct Thumbnail: View {
     let url: URL
     @State private var image: CGImage?
-
-    private static let cache: NSCache<NSURL, CGImage> = {
-        let cache = NSCache<NSURL, CGImage>()
-        cache.countLimit = 300
-        return cache
-    }()
 
     var body: some View {
         Color.secondary.opacity(0.15)
@@ -191,10 +247,18 @@ private struct Thumbnail: View {
             .clipShape(.rect(cornerRadius: 5))
             .contentShape(.rect)
             .task(id: url) {
-                if let cached = Self.cache.object(forKey: url as NSURL) { image = cached; return }
-                let url = url
-                let loaded = await Task.detached(priority: .utility) { ImageLoader.load(url, maxSide: 280) }.value
-                if let loaded { Self.cache.setObject(loaded, forKey: url as NSURL) }
+                if let cached = ThumbnailCache.image(for: url) { image = cached; return }
+                await ThumbnailDecodeGate.shared.acquire()
+                let loaded: CGImage?
+                if Task.isCancelled {
+                    loaded = nil
+                } else {
+                    let url = url
+                    loaded = await Task.detached(priority: .utility) { ImageLoader.load(url, maxSide: 280) }.value
+                }
+                await ThumbnailDecodeGate.shared.release()
+                guard !Task.isCancelled else { return }
+                if let loaded { ThumbnailCache.store(loaded, for: url) }
                 image = loaded
             }
     }
@@ -217,6 +281,7 @@ private struct Inspector: View {
                     }
                     Slider(value: gap, in: 0...300) { Text("Bezel gap") }
                         .labelsHidden()
+                        .accessibilityValue("\(Int(model.current.gap)) points")
                         .help("Hides the strip of image that would fall behind the display edges, so lines run straight across")
                 }
             }
@@ -253,19 +318,26 @@ private struct Inspector: View {
             }
             if let region = model.layout.region(for: layer) {
                 let full = Geometry.place(layer.image.size, in: region, .fill).width
-                LabeledContent("Size") { Text("\(Int((layer.frame.width / full * 100).rounded()))%").monospacedDigit() }
-                Slider(value: Binding(
-                    get: { min(4, max(0.1, layer.frame.width / full)) },
-                    set: { zoom(layer, to: full * $0, in: region) }
-                ), in: 0.1...4) { Text("Size") }
-                    .labelsHidden()
+                if full > 0, layer.frame.width > 0 {
+                    let ratio = layer.frame.width / full
+                    let percent = Int((ratio * 100).rounded())
+                    LabeledContent("Size") { Text("\(percent)%").monospacedDigit() }
+                    Slider(value: Binding(
+                        get: { min(4, max(0.1, ratio)) },
+                        set: { zoom(layer, to: full * $0, in: region) }
+                    ), in: 0.1...4) { Text("Size") }
+                        .labelsHidden()
+                        .accessibilityValue("\(percent) percent")
+                }
             }
-            LabeledContent("Opacity") { Text("\(Int((layer.opacity * 100).rounded()))%").monospacedDigit() }
+            let opacityPercent = Int((layer.opacity * 100).rounded())
+            LabeledContent("Opacity") { Text("\(opacityPercent)%").monospacedDigit() }
             Slider(value: Binding(
                 get: { layer.opacity },
                 set: { value in model.editSelected("opacity") { $0.opacity = value } }
             ), in: 0...1) { Text("Opacity") }
                 .labelsHidden()
+                .accessibilityValue("\(opacityPercent) percent")
         }
     }
 
@@ -305,6 +377,7 @@ private struct Inspector: View {
                         Spacer()
                         if layer.id == model.selection {
                             Image(systemName: "checkmark").foregroundStyle(.tint)
+                                .accessibilityHidden(true)
                         }
                     }
                     .contentShape(.rect)
@@ -314,13 +387,17 @@ private struct Inspector: View {
             }
             HStack(spacing: 14) {
                 Button("Add Layer", systemImage: "plus") { model.addLayers(model.chooseFiles()) }
+                    .help("Add an image layer")
                 Button("Remove Layer", systemImage: "minus") { model.removeSelected() }
                     .disabled(model.selectedLayer == nil)
+                    .help("Remove the selected layer")
                 Spacer()
                 Button("Bring Forward", systemImage: "arrow.up") { model.moveSelected(1) }
                     .disabled(model.selectedLayer == nil || model.selection == model.current.layers.last?.id)
+                    .help("Bring the selected layer forward")
                 Button("Send Backward", systemImage: "arrow.down") { model.moveSelected(-1) }
                     .disabled(model.selectedLayer == nil || model.selection == model.current.layers.first?.id)
+                    .help("Send the selected layer backward")
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
@@ -328,6 +405,7 @@ private struct Inspector: View {
     }
 
     private func zoom(_ layer: Layer, to width: CGFloat, in region: CGRect) {
+        guard layer.frame.width > 0 else { return }
         let center = CGPoint(x: region.midX, y: region.midY)
         model.editSelected("zoom") {
             $0.frame = Geometry.zoom(layer.frame, by: width / layer.frame.width, about: center)

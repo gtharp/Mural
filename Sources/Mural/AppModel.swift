@@ -41,6 +41,7 @@ final class AppModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var refitTask: Task<Void, Never>?
     @ObservationIgnored private var applyTask: Task<Void, Never>?
+    @ObservationIgnored private var spaceObserver: NSObjectProtocol?
     private var undoCounts = (undo: 0, redo: 0)
 
     @ObservationIgnored private let support = URL.applicationSupportDirectory.appending(path: "Mural")
@@ -50,6 +51,7 @@ final class AppModel {
     var allSpaces: Bool = UserDefaults.standard.object(forKey: "allSpaces") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(allSpaces, forKey: "allSpaces")
+            updateSpaceObserver()
             syncSpace()
         }
     }
@@ -75,12 +77,36 @@ final class AppModel {
                                                object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.scheduleRefit() }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
-                                                          object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AppModel.shared.syncSpace() }
-        }
+        updateSpaceObserver()
         refitWallpaper()
         if applied != nil { Restorer.register() }
+    }
+
+    private func updateSpaceObserver() {
+        if allSpaces, spaceObserver == nil {
+            spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { AppModel.shared.syncSpace() }
+            }
+        } else if !allSpaces, let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+            self.spaceObserver = nil
+        }
+    }
+
+    func prepareEditor() {
+        previews.clearFailed()
+        previewRevision += 1
+    }
+
+    func releaseEditorMemory() {
+        previews.clear()
+        ThumbnailCache.clear()
+    }
+
+    func refreshLoginItemStatus() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     /// Displays come and go in bursts while docking, so wait for things to settle.
@@ -120,6 +146,10 @@ final class AppModel {
     /// macOS keeps a separate picture per Space, so set ours whenever a new Space comes into view.
     private func syncSpace() {
         guard allSpaces, !files.isEmpty else { return }
+        if let applied, !isApplying, !isWallpaperCurrent(applied) {
+            refitWallpaper()
+            return
+        }
         try? Desktop.show(files.mapValues { URL(fileURLWithPath: $0) })
     }
 
@@ -127,9 +157,7 @@ final class AppModel {
 
     func apply() {
         guard !current.layers.isEmpty else { return }
-        applied = current
-        setWallpaper(current)
-        Restorer.register()
+        setWallpaper(current, commitApplied: current)
     }
 
     /// Puts the wallpaper back without opening the app. See `Restorer`.
@@ -149,11 +177,14 @@ final class AppModel {
 
     /// Whether the files on disk are for the displays as they are now.
     private func isWallpaperCurrent(_ applied: Composition) -> Bool {
-        signature == applied.layout(for: displays).signature
-            && files.values.allSatisfy { FileManager.default.fileExists(atPath: $0) }
+        guard !displays.isEmpty, signature == applied.layout(for: displays).signature else { return false }
+        return displays.allSatisfy { display in
+            files[display.id].map { FileManager.default.fileExists(atPath: $0) } == true
+        }
     }
 
-    private func setWallpaper(_ composition: Composition, replacingOnly ours: URL? = nil) {
+    private func setWallpaper(_ composition: Composition, commitApplied: Composition? = nil,
+                              replacingOnly ours: URL? = nil) {
         applyTask?.cancel()
         isApplying = true
         let displays = displays, folder = wallpapers
@@ -165,11 +196,16 @@ final class AppModel {
             isApplying = false
             do {
                 let rendered = try result.get()
+                if let commitApplied {
+                    applied = commitApplied
+                    Restorer.register()
+                }
                 files = rendered.mapValues(\.path)
                 signature = composition.layout(for: displays).signature
                 save()
                 try Desktop.show(rendered, replacingOnly: ours)
-                Desktop.prune(folder)
+                let protected = Set(rendered.values.map { $0.deletingLastPathComponent().standardizedFileURL })
+                Desktop.prune(folder, protecting: protected)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -370,7 +406,8 @@ final class AppModel {
     // MARK: Persistence
 
     private func readState() throws -> SavedState? {
-        guard let data = try? Data(contentsOf: stateFile) else { return nil }
+        guard FileManager.default.fileExists(atPath: stateFile.path) else { return nil }
+        let data = try Data(contentsOf: stateFile)
         return try JSONDecoder().decode(SavedState.self, from: data)
     }
 

@@ -7,9 +7,16 @@ import UniformTypeIdentifiers
 enum ImageLoader {
     static let types: [UTType] = [.image, .pdf]
 
+    private static let supportedTypes: [UTType] = {
+        let identifiers = (CGImageSourceCopyTypeIdentifiers() as? [String]) ?? []
+        return identifiers.compactMap(UTType.init) + [.pdf]
+    }()
+    private static let supportedIdentifiers: Set<String> = Set(supportedTypes.map(\.identifier))
+
     static func isSupported(_ url: URL) -> Bool {
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return false }
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
-        return types.contains { type.conforms(to: $0) }
+        return supportedIdentifiers.contains(type.identifier) || supportedTypes.contains { type.conforms(to: $0) }
     }
 
     static func reference(to url: URL) -> ImageRef? {
@@ -81,16 +88,19 @@ final class PreviewCache {
     private var images: [String: CGImage] = [:]
     private var pending: Set<String> = []
     private var failed: Set<String> = []
+    private var generation: UInt64 = 0
     var onLoad: () -> Void = {}
 
     func image(for ref: ImageRef) -> CGImage? {
         let key = ref.path
         if let image = images[key] { return image }
         guard !failed.contains(key), pending.insert(key).inserted else { return nil }
+        let loadGeneration = generation
         Task {
             let image = await Task.detached(priority: .userInitiated) {
                 ImageLoader.resolve(ref).flatMap { ImageLoader.load($0, maxSide: 2560) }
             }.value
+            guard generation == loadGeneration else { return }
             pending.remove(key)
             if let image { images[key] = image } else { failed.insert(key) }
             onLoad()
@@ -103,5 +113,17 @@ final class PreviewCache {
     func keepOnly(_ paths: Set<String>) {
         images = images.filter { paths.contains($0.key) }
         failed.formIntersection(paths)
+    }
+
+    func clearFailed() {
+        failed.removeAll()
+    }
+
+    /// Drops all decoded previews and ignores any in-flight loads (e.g. when the window closes).
+    func clear() {
+        generation &+= 1
+        images.removeAll()
+        pending.removeAll()
+        failed.removeAll()
     }
 }

@@ -19,15 +19,20 @@ enum SelfUpdate {
     /// Downloads a zipped release, makes sure it comes from the same developer, and puts it
     /// where this app is. `isNewer` says whether its version should replace this one.
     static func install(_ download: URL, isNewer: @Sendable (String) -> Bool) async throws {
+        guard download.scheme?.lowercased() == "https" else {
+            throw Problem("The download address isn't secure.")
+        }
         let files = FileManager.default, current = Bundle.main.bundleURL
-        let (zip, response) = try await URLSession(configuration: .ephemeral).download(from: download)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (zip, response) = try await session.download(from: download)
         defer { try? files.removeItem(at: zip) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
 
         // On the same disk as the app, so the swap is a single step.
         let folder = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: current, create: true)
         defer { try? files.removeItem(at: folder) }
-        try run("/usr/bin/ditto", "-x", "-k", zip.path, folder.path)
+        try await run("/usr/bin/ditto", "-x", "-k", zip.path, folder.path)
         guard let new = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .first(where: { $0.pathExtension == "app" }) else { throw Problem("The download has no app in it.") }
         try verify(new, against: requirement(), isNewer: isNewer)
@@ -74,12 +79,24 @@ enum SelfUpdate {
         return rule
     }
 
-    private static func run(_ tool: String, _ arguments: String...) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw Problem("The download is damaged.") }
+    private static func run(_ tool: String, _ arguments: String...) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: tool)
+            process.arguments = arguments
+            process.terminationHandler = { proc in
+                if proc.terminationStatus == 0 {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: Problem("The download is damaged."))
+                }
+            }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+            }
+        }
     }
 }

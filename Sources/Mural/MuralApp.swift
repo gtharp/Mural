@@ -33,6 +33,7 @@ struct MuralApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Before "did finish", so files the app was opened with arrive after the saved state is loaded.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -42,24 +43,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Mural lives in the menu bar and only takes a Dock icon while its window is open.
-        observe(NSWindow.didBecomeMainNotification, set: .regular)
-        observe(NSWindow.willCloseNotification, set: .accessory)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeMain(_:)),
+                                               name: NSWindow.didBecomeMainNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
+                                               name: NSWindow.willCloseNotification, object: nil)
         if launchedAtLogin {
             NSApp.windows.filter(Self.isMainWindow).forEach { $0.close() }
             NSApp.setActivationPolicy(.accessory)
+            AppModel.shared.releaseEditorMemory()
         }
     }
 
-    private func observe(_ name: Notification.Name, set policy: NSApplication.ActivationPolicy) {
-        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated {
-                if Self.isMainWindow(note.object) { _ = NSApp.setActivationPolicy(policy) }
-            }
-        }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        AppModel.shared.refreshLoginItemStatus()
+    }
+
+    @objc private func windowDidBecomeMain(_ note: Notification) {
+        guard Self.isMainWindow(note.object) else { return }
+        _ = NSApp.setActivationPolicy(.regular)
+        AppModel.shared.prepareEditor()
+    }
+
+    @objc private func windowWillClose(_ note: Notification) {
+        guard Self.isMainWindow(note.object) else { return }
+        _ = NSApp.setActivationPolicy(.accessory)
+        AppModel.shared.releaseEditorMemory()
     }
 
     private static func isMainWindow(_ object: Any?) -> Bool {
-        (object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true
+        guard let id = (object as? NSWindow)?.identifier?.rawValue else { return false }
+        return id == "main" || id.hasPrefix("main-")
     }
 
     private var launchedAtLogin: Bool {
@@ -124,7 +137,9 @@ private struct MuralCommands: Commands {
         alert.accessoryView = field
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
+        alert.layout()
         alert.window.initialFirstResponder = field
+        alert.window.makeFirstResponder(field)
         if alert.runModal() == .alertFirstButtonReturn { model.saveToLibrary(name: field.stringValue) }
     }
 }

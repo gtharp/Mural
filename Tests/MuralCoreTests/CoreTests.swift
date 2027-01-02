@@ -60,6 +60,10 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Geometry.snap(CGRect(x: 6, y: 300, width: 200, height: 200), to: r, within: 10).minX, 0)
         XCTAssertEqual(Geometry.snap(CGRect(x: 30, y: 300, width: 200, height: 200), to: r, within: 10).minX, 30)
         XCTAssertEqual(Geometry.snap(CGRect(x: 403, y: 300, width: 200, height: 200), to: r, within: 10).midX, 500)
+        // An already-aligned edge must not be pulled away by a nearby centre.
+        let aligned = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let wider = [CGRect(x: 0, y: 0, width: 1004, height: 1000)]
+        XCTAssertEqual(Geometry.snap(aligned, to: wider, within: 10).minX, 0)
     }
 
     func testPanoramaSpansEveryDisplay() {

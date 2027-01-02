@@ -15,7 +15,7 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: WallView, context: Context) {
         view.needsDisplay = true
-        view.window?.invalidateCursorRects(for: view)
+        if !view.isDragging { view.window?.invalidateCursorRects(for: view) }
     }
 }
 
@@ -23,6 +23,8 @@ final class WallView: NSView {
     private let model: AppModel
     private var drag: Drag?
     private var dropTarget: CGRect?
+
+    var isDragging: Bool { drag != nil }
 
     private struct Drag {
         var layer: Layer.ID
@@ -39,7 +41,6 @@ final class WallView: NSView {
         super.init(frame: .zero)
         registerForDraggedTypes([.fileURL])
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Wall preview. Arrow keys move the selected image, plus and minus resize it.")
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -47,6 +48,32 @@ final class WallView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: 2, dy: 2) }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 4, yRadius: 4).fill()
+    }
+
+    override func accessibilityLabel() -> String? { "Wall preview" }
+
+    override func accessibilityHelp() -> String? {
+        "Arrow keys move the selected image, Shift-Arrow moves faster, plus and minus resize, and Delete removes it."
+    }
+
+    override func accessibilityValue() -> Any? {
+        let displays = model.displays.count, layers = model.current.layers.count
+        let summary = "\(displays) \(displays == 1 ? "display" : "displays"), \(layers) \(layers == 1 ? "layer" : "layers")"
+        guard let selected = model.selectedLayer else { return summary }
+        return "\(summary). Selected: \(selected.image.name)."
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, let drag {
+            if drag.anchor == nil { NSCursor.pop() }
+            self.drag = nil
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     // MARK: Coordinates
 
@@ -120,7 +147,7 @@ final class WallView: NSView {
         let pill = centered
             ? CGRect(x: rect.midX - size.width / 2 - 7, y: rect.midY - 10, width: size.width + 14, height: 20)
             : CGRect(x: rect.minX + 8, y: rect.maxY - 28, width: size.width + 14, height: 20)
-        NSColor.black.withAlphaComponent(0.55).setFill()
+        NSColor.black.withAlphaComponent(0.72).setFill()
         NSBezierPath(roundedRect: pill, xRadius: 10, yRadius: 10).fill()
         string.draw(at: CGPoint(x: pill.minX + 7, y: pill.midY - size.height / 2))
     }
@@ -224,7 +251,7 @@ final class WallView: NSView {
 
     /// Two fingers pan; a mouse wheel, or scrolling with Command held, zooms.
     override func scrollWheel(with event: NSEvent) {
-        guard let layer = model.selectedLayer else { return }
+        guard let layer = model.selectedLayer, model.layout.region(for: layer.target) != nil else { return }
         if event.hasPreciseScrollingDeltas, !event.modifierFlags.contains(.command) {
             let direction: CGFloat = fold(at: wallPoint(event), for: layer)?.reversed == true ? -1 : 1
             setFrame(layer.frame.offsetBy(dx: direction * event.scrollingDeltaX / scale, dy: event.scrollingDeltaY / scale), key: "pan")
@@ -235,12 +262,14 @@ final class WallView: NSView {
     }
 
     override func magnify(with event: NSEvent) {
-        guard let layer = model.selectedLayer else { return }
+        guard let layer = model.selectedLayer, model.layout.region(for: layer.target) != nil else { return }
         setFrame(Geometry.zoom(layer.frame, by: 1 + event.magnification, about: unfold(wallPoint(event), for: layer)), key: "zoom")
     }
 
     override func keyDown(with event: NSEvent) {
-        guard let layer = model.selectedLayer else { return super.keyDown(with: event) }
+        guard let layer = model.selectedLayer, model.layout.region(for: layer.target) != nil else {
+            return super.keyDown(with: event)
+        }
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 50 : 1
         let center = CGPoint(x: layer.frame.midX, y: layer.frame.midY)
         switch event.specialKey {

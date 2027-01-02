@@ -40,4 +40,13 @@ final class SelfUpdateTests: XCTestCase {
         try Data("x".utf8).write(to: app.appendingPathComponent("Contents/extra"))
         XCTAssertThrowsError(try SelfUpdate.verify(app, against: rule) { _ in true })
     }
+
+    func testRefusesInsecureDownloadURL() async {
+        do {
+            try await SelfUpdate.install(URL(string: "http://example.com/Mural.zip")!) { _ in true }
+            XCTFail("Expected non-HTTPS download URL to be rejected")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("secure"))
+        }
+    }
 }

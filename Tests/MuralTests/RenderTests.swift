@@ -126,11 +126,38 @@ final class RenderTests: XCTestCase {
     }
 
     func testPruneKeepsNewest() throws {
-        for i in 1...9 {
-            try FileManager.default.createDirectory(at: folder.appendingPathComponent("\(i)"), withIntermediateDirectories: true)
+        for i in 1...11 {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("\(i)-abcd"), withIntermediateDirectories: true)
         }
-        Desktop.prune(folder, keeping: 3)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["7", "8", "9"])
+        let protected = folder.appendingPathComponent("2-abcd")
+        Desktop.prune(folder, keeping: 3, protecting: [protected])
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        XCTAssertEqual(remaining, ["10-abcd", "11-abcd", "2-abcd", "9-abcd"])
+    }
+
+    func testSupportedImageTypesRejectDirectoriesAndUnsupportedVectors() throws {
+        let dir = folder.appendingPathComponent("Fake.png")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        XCTAssertFalse(ImageLoader.isSupported(dir))
+        XCTAssertFalse(ImageLoader.isSupported(folder.appendingPathComponent("icon.svg")))
+        XCTAssertTrue(ImageLoader.isSupported(folder.appendingPathComponent("photo.jpg")))
+        XCTAssertTrue(ImageLoader.isSupported(folder.appendingPathComponent("photo.heic")))
+        XCTAssertTrue(ImageLoader.isSupported(folder.appendingPathComponent("poster.pdf")))
+    }
+
+    @MainActor
+    func testPreviewCacheClearDropsCachedImages() throws {
+        let ref = try makeImage()
+        let cache = PreviewCache()
+        let loaded = expectation(description: "preview loaded")
+        cache.onLoad = { loaded.fulfill() }
+        XCTAssertNil(cache.image(for: ref))
+        wait(for: [loaded], timeout: 5)
+        XCTAssertNotNil(cache.image(for: ref))
+        cache.onLoad = {}
+        cache.clear()
+        XCTAssertNil(cache.image(for: ref))
+        cache.clear()
     }
 
     /// Changes the real desktop picture, so it only runs on CI.

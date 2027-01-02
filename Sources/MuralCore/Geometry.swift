@@ -28,8 +28,8 @@ public enum Geometry {
 
     /// Nudges `frame` so its nearest edge or centre lines up with one of `regions`.
     public static func snap(_ frame: CGRect, to regions: [CGRect], within threshold: CGFloat) -> CGRect {
-        func offset(_ own: [CGFloat], _ targets: [CGFloat]) -> CGFloat {
-            var best: CGFloat = 0, distance = threshold
+        func offset(_ own: [CGFloat], _ targets: [CGFloat]) -> CGFloat? {
+            var best: CGFloat?, distance = threshold
             for a in own {
                 for b in targets where abs(b - a) < distance {
                     distance = abs(b - a)
@@ -39,9 +39,10 @@ public enum Geometry {
             return best
         }
         let dx = offset([frame.minX, frame.maxX], regions.flatMap { [$0.minX, $0.maxX] })
+            ?? offset([frame.midX], regions.map(\.midX)) ?? 0
         let dy = offset([frame.minY, frame.maxY], regions.flatMap { [$0.minY, $0.maxY] })
-        let cx = offset([frame.midX], regions.map(\.midX)), cy = offset([frame.midY], regions.map(\.midY))
-        return frame.offsetBy(dx: dx != 0 ? dx : cx, dy: dy != 0 ? dy : cy)
+            ?? offset([frame.midY], regions.map(\.midY)) ?? 0
+        return frame.offsetBy(dx: dx, dy: dy)
     }
 
     /// Carries a hand-placed frame from one region to another. The scale is uniform, and a frame
