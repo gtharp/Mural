@@ -2,11 +2,11 @@ import Foundation
 
 /// The parts of GitHub's "latest release" answer that Mural needs.
 public struct Release: Decodable, Sendable {
-    private struct Asset: Decodable { let name: String }
+    private struct Asset: Decodable { let name: String, browser_download_url: URL }
 
     public let version: String
-    /// False while a new release is still being built and notarized: its page has no app to download yet.
-    public let isDownloadable: Bool
+    /// Nil while a new release is still being built and notarized: its page has no app to download yet.
+    public let download: URL?
 
     private enum CodingKeys: String, CodingKey { case tag = "tag_name", assets }
 
@@ -14,7 +14,7 @@ public struct Release: Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let tag = try values.decode(String.self, forKey: .tag)
         version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        isDownloadable = try values.decode([Asset].self, forKey: .assets).contains { $0.name == "Mural.zip" }
+        download = try values.decode([Asset].self, forKey: .assets).first { $0.name == "Mural.zip" }?.browser_download_url
     }
 
     /// Compares versions such as "1.10" and "1.9.2" by number. Anything else is never newer.

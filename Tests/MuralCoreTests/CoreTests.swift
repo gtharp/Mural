@@ -130,8 +130,8 @@ final class CoreTests: XCTestCase {
             try JSONDecoder().decode(Release.self, from: Data(#"{"tag_name":"v1.2.0","assets":[\#(assets)]}"#.utf8))
         }
         XCTAssertEqual(try release("").version, "1.2.0")
-        XCTAssertFalse(try release("").isDownloadable)
-        XCTAssertTrue(try release(#"{"name":"Mural.zip","size":1}"#).isDownloadable)
+        XCTAssertNil(try release("").download)
+        XCTAssertEqual(try release(#"{"name":"Mural.zip","size":1,"browser_download_url":"https://example.com/Mural.zip"}"#).download?.lastPathComponent, "Mural.zip")
     }
 
     func testMirrorMeetsAtTheSeamOnDisplaysOfAnySize() {

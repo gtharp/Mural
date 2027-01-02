@@ -134,7 +134,10 @@ private struct UpdateButton: View {
 
     var body: some View {
         if let version = updater.available {
-            Button("Download Mural \(version)…") { updater.openDownloadPage() }
+            Button(updater.isInstalling ? "Updating Mural…" : SelfUpdate.isPossible ? "Update to Mural \(version)" : "Download Mural \(version)…") {
+                updater.update()
+            }
+            .disabled(updater.isInstalling)
         } else {
             Button("Check for Updates…") { updater.checkNow() }
         }
