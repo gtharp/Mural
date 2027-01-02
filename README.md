@@ -24,7 +24,7 @@ With **Show on All Spaces** on (the default), Mural sets its picture on each Spa
 
 ## Updates
 
-Once a week, Mural asks GitHub whether there is a newer release. If there is, you get a notification that opens the download page, and the Mural menu and the menu bar offer it too. Nothing is downloaded or installed by itself. You can also choose **Check for Updates…** at any time.
+Once a week, Mural asks GitHub whether there is a newer release. If there is, you get a notification, and the Mural menu and the menu bar offer it too. Nothing is downloaded or installed until you click. Mural then checks that the new version is signed by the same developer, replaces itself and restarts. Your murals and settings are kept. Versions before 1.3 can only open the download page. You can also choose **Check for Updates…** at any time.
 
 ## Controls
 
