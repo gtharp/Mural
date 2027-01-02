@@ -28,32 +28,45 @@ enum Desktop {
     /// With `ours`, only pictures from that folder and macOS's default are replaced, because anything
     /// else was chosen by the user outside Mural.
     static func show(_ files: [String: URL], replacingOnly ours: URL? = nil) throws {
+        let oursPrefix = ours.map { $0.standardizedFileURL.path + "/" }
+        var firstError: Error?
         for screen in NSScreen.screens {
-            let current = NSWorkspace.shared.desktopImageURL(for: screen)?.path
-            guard let file = files[id(of: screen)], current != file.path else { continue }
-            if let ours, let current, !current.hasPrefix(ours.path + "/"),
+            let current = NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL.path
+            guard let file = files[id(of: screen)]?.standardizedFileURL,
+                  current != file.path,
+                  FileManager.default.fileExists(atPath: file.path) else { continue }
+            if let oursPrefix, let current, !current.hasPrefix(oursPrefix),
                !current.hasPrefix("/System/Library/CoreServices/") { continue }
-            try NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [
-                .imageScaling: NSImageScaling.scaleAxesIndependently.rawValue,
-                .allowClipping: true,
-            ])
+            do {
+                try NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [
+                    .imageScaling: NSImageScaling.scaleAxesIndependently.rawValue,
+                    .allowClipping: true,
+                ])
+            } catch {
+                if firstError == nil { firstError = error }
+            }
         }
+        if let firstError { throw firstError }
     }
 
     /// Renders one native-resolution file per display. Each batch gets its own folder, because macOS
     /// keeps showing the old picture when a file is replaced in place.
     nonisolated static func render(_ composition: Composition, displays: [Display], into folder: URL) throws -> [String: URL] {
-        let batch = folder.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))", isDirectory: true)
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        let batch = folder.appendingPathComponent("\(stamp)-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: batch, withIntermediateDirectories: true)
         do {
+            try Task.checkCancellation()
             let layout = composition.layout(for: displays)
-            let sources = Compositor.Sources(composition, scale: displays.map(\.scale).max() ?? 1)
+            let sources = Compositor.Sources(composition, displays: displays)
             var files: [String: URL] = [:]
             for (i, display) in displays.enumerated() {
+                try Task.checkCancellation()
                 guard let area = layout.regions[display.id] else { continue }
                 try autoreleasepool {
                     let image = try Compositor.render(composition, layout: layout, area: area,
                                                       scale: display.scale, sources: sources)
+                    try Task.checkCancellation()
                     var file = batch.appendingPathComponent("Display \(i + 1).heic")
                     do {
                         try Compositor.write(image, to: file, as: .heic)
@@ -72,10 +85,22 @@ enum Desktop {
     }
 
     /// Other Spaces may still show recent batches, so a few are kept.
-    nonisolated static func prune(_ folder: URL, keeping count: Int = 6) {
-        let batches = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for old in batches.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }).dropFirst(count) {
+    nonisolated static func prune(_ folder: URL, keeping count: Int = 6, protecting protected: Set<URL> = []) {
+        let protectedPaths = Set(protected.map { $0.standardizedFileURL.path })
+        let batches = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles
+        )) ?? []
+        let sorted = batches.sorted { a, b in
+            let ka = batchOrder(a.lastPathComponent), kb = batchOrder(b.lastPathComponent)
+            if ka != kb { return ka > kb }
+            return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedDescending
+        }
+        for old in sorted.dropFirst(count) where !protectedPaths.contains(old.standardizedFileURL.path) {
             try? FileManager.default.removeItem(at: old)
         }
+    }
+
+    private nonisolated static func batchOrder(_ name: String) -> Int64 {
+        Int64(name.prefix { $0.isNumber }) ?? -1
     }
 }
